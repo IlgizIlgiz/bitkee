@@ -1,5 +1,5 @@
 import React from 'react';
-import { Send, HelpCircle, History } from 'lucide-react';
+import { Send, HelpCircle, History, Github } from 'lucide-react';
 import './Style.css';
 import LanguageSwitcher from '../components/LanguageSwitcher';
 import SoundToggle from '../components/SoundToggle';
@@ -41,6 +41,17 @@ function Community(props) {
                     <History size={14} className="menu-icon" />
                     <span className="menu-text">{t('history')}</span>
                 </button>
+                <a
+                    className="menu-item github-link"
+                    href="https://github.com/IlgizIlgiz/bitkee"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="GitHub"
+                    title="GitHub"
+                >
+                    <Github size={14} className="menu-icon" />
+                    <span className="menu-text">{t('github')}</span>
+                </a>
             </div>
             <div className="menu-right">
                 <SoundToggle

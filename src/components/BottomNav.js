@@ -1,5 +1,5 @@
 import React from 'react';
-import { FileText, Puzzle, Send, Info, BookOpen } from 'lucide-react';
+import { FileText, Puzzle, Send, Info, BookOpen, Github } from 'lucide-react';
 import { useTranslation } from '../hooks/useTranslation';
 import './BottomNav.css';
 
@@ -39,6 +39,17 @@ function BottomNav({ puzzleMode, onSwitchToPages, onSwitchToPuzzle, onOpenCommun
                 <BookOpen size={20} />
                 <span>{t('history')}</span>
             </button>
+            <a
+                className="bottom-nav-item"
+                href="https://github.com/IlgizIlgiz/bitkee"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="GitHub"
+                title="GitHub"
+            >
+                <Github size={20} />
+                <span>{t('github')}</span>
+            </a>
         </nav>
     );
 }

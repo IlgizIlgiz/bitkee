@@ -12,6 +12,7 @@ export const translations = {
     community: "COMMUNITY",
     history: "HISTORY",
     about: "ABOUT",
+    github: "GITHUB",
 
     // Mode buttons
     manual: "Manual",
@@ -229,6 +230,7 @@ export const translations = {
     community: "Сообщество",
     history: "История",
     about: "Что это",
+    github: "GitHub",
 
     // Mode buttons
     manual: "Ручной",

@@ -25,11 +25,13 @@
     flex-direction: column;
     align-items: center;
     gap: 3px;
-    padding: 6px 0;
+    padding: 6px 2px;
+    min-width: 0;
+    white-space: nowrap;
     flex: 1;
     background: none;
     border: none;
-    color: var(--text-muted);
+    color: var(--text-secondary);
     font-family: var(--font-sans);
     font-size: 10px;
     font-weight: 500;
@@ -65,5 +67,12 @@
   /* Add bottom padding to content so it doesn't hide behind bottom nav */
   .App {
     padding-bottom: 72px;
+  }
+}
+
+@media (max-width: 400px) {
+  .bottom-nav-item {
+    font-size: 9px;
+    letter-spacing: 0.02em;
   }
 }
