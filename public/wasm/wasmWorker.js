@@ -229,7 +229,6 @@ async function runPuzzleSearch(targetAddress, rangeStartHex, rangeEndHex, mode, 
   let currentKey = startHex;
   let sequentialDone = false;
 
-  console.log('[WASM] Starting puzzle search:', { targetAddress, mode, throttleMs: puzzleThrottleMs, startHex, endHex, BATCH_SIZE });
 
   const emitFound = (r) => {
     puzzleSearchStats.found = true;
@@ -309,7 +308,6 @@ async function runPuzzleSearch(targetAddress, rangeStartHex, rangeEndHex, mode, 
     });
   }
 
-  console.log('[WASM] Puzzle search stopped. Total checked:', puzzleSearchStats.keysChecked);
 }
 
 // Stop puzzle search

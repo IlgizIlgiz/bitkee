@@ -89,6 +89,19 @@ export const translations = {
     historyTabPages: "Pages",
     historyTabPuzzles: "Puzzles",
     historyPuzzlesEmpty: "No puzzle finds yet. Solved keys appear here and are kept locally.",
+    puzzleBackupPassphrase: "Recovery passphrase",
+    puzzleBackupConfirm: "Confirm recovery passphrase",
+    puzzleBackupHelp: "Use a strong, unique passphrase of at least 16 characters. Save it separately to recover a find from Puzzle History.",
+    puzzleBackupMismatch: "Enter the same passphrase of at least 16 characters in both fields.",
+    puzzleBackupUnavailable: "Could not prepare an encrypted backup. Try again in a browser with Web Crypto over HTTPS or localhost.",
+    puzzleBackupUnlock: "Unlock key",
+    puzzleBackupUnlockFailed: "Could not unlock the backup. Check the passphrase and try again.",
+    puzzleBackupLegacy: "This older find is stored unencrypted. Back it up before clearing site data.",
+    puzzleBackupStatus: {
+      saving: "Saving encrypted backup…",
+      saved: "Encrypted backup saved in Puzzle History.",
+      failed: "Encrypted backup failed. Copy the key to a secure place before leaving this page.",
+    },
 
     // Results
     resultsTitle: "Results",

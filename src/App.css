@@ -970,6 +970,35 @@ body {
   width: 100%;
 }
 
+.puzzle-backup-controls {
+  display: grid;
+  gap: 8px;
+  border: 0;
+  min-width: 0;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.puzzle-backup-controls label {
+  display: grid;
+  gap: 4px;
+}
+
+.puzzle-backup-controls input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  font: inherit;
+  color: inherit;
+  background: #171b24;
+  border: 1px solid #555f70;
+  border-radius: 6px;
+}
+
+.puzzle-backup-controls button {
+  justify-self: start;
+}
+
 .universal-btn.puzzle-btn {
   background: linear-gradient(180deg, #6f72f5, #5559e6);
   border: 1px solid rgba(140, 143, 255, 0.45);

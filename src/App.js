@@ -13,6 +13,7 @@ import { X, Coins, Target, ClipboardList, BookOpen, Lightbulb, AlertTriangle, Ba
 // Утилиты
 import { formatBalance } from './utils/formatters';
 import { generatePrivateKeyFromPosition } from './utils/bitcoin';
+import { encryptPuzzleFind, MIN_PUZZLE_PASSPHRASE_LENGTH, preparePuzzleBackup } from './utils/puzzleBackup';
 import { MAX_PRIVATE_KEY } from './constants/bitcoin.js';
 import { ADDRESSES_PER_BATCH } from './constants/bitcoin';
 import { createAddressWorker } from './utils/workerFactory';
@@ -43,6 +44,20 @@ function App() {
   const puzzleModeRef = useRef(false);
   const selectedPuzzleRef = useRef(selectedPuzzle);
   const puzzleBalancesRef = useRef(puzzleBalances);
+  const puzzleBackupRef = useRef(null);
+  const puzzleBalanceLookupRef = useRef(null);
+  const [puzzleBackupSetup, setPuzzleBackupSetup] = useState(null);
+  const [puzzleBackupStatus, setPuzzleBackupStatus] = useState(null);
+
+  useEffect(() => {
+    if (puzzleBackupStatus !== 'saving' && puzzleBackupStatus !== 'failed') return;
+    const warn = (event) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [puzzleBackupStatus]);
   useEffect(() => { selectedPuzzleRef.current = selectedPuzzle; }, [selectedPuzzle]);
   useEffect(() => { puzzleBalancesRef.current = puzzleBalances; }, [puzzleBalances]);
 
@@ -370,10 +385,7 @@ function App() {
     });
   };
 
-  // Функция сохранения данных в IndexedDB.
-  // extra — доп. поля записи (например, { find: { wif, hex, address } } для находки пазла).
-  // force — перезаписать существующую запись (нужно, чтобы находка с ключом точно сохранилась).
-  const savePageToHistory = async (pageNumber, balances, extra = {}, force = false) => {
+  const savePageToHistory = async (pageNumber, balances, extra = {}) => {
     const db = await initDB();
     const tx = db.transaction('pages', 'readwrite');
     const store = tx.objectStore('pages');
@@ -381,7 +393,7 @@ function App() {
     // Проверяем, существует ли уже запись с таким pageNumber
     const existingRecord = await store.get(pageNumber);
 
-    if (!existingRecord || force) {
+    if (!existingRecord) {
       const timestamp = new Date().toISOString(); // Получаем текущую дату и время
       await store.put({ pageNumber, balances, timestamp, ...extra });
       console.log(`Запись с pageNumber ${pageNumber} сохранена в историю.`);
@@ -644,13 +656,52 @@ function App() {
     return subranges;
   };
 
-  // Puzzle mode - starts continuous search with multiple workers
-  const startPuzzleSearch = async () => {
-    const puzzle = selectedPuzzleRef.current;
-    if (!puzzle) {
-      console.log('No puzzle selected');
+  const handlePuzzleSearchSubmit = async (event) => {
+    event.preventDefault();
+    initializeAudio();
+    if (autoRunning) {
+      stopPuzzleSearch();
+      puzzleModeRef.current = false;
+      setAutoRunning(false);
       return;
     }
+
+    if (puzzleBackupSetup === 'preparing' || puzzleBackupStatus === 'saving' || !selectedPuzzleRef.current) return;
+    const form = event.currentTarget;
+    const backupPassphrase = form.elements.namedItem('puzzle-backup-passphrase');
+    const confirmPassphrase = form.elements.namedItem('puzzle-backup-confirm');
+    const passphrase = backupPassphrase.value;
+    if (passphrase.length < MIN_PUZZLE_PASSPHRASE_LENGTH || passphrase !== confirmPassphrase.value) {
+      setPuzzleBackupSetup('mismatch');
+      return;
+    }
+
+    const puzzle = selectedPuzzleRef.current;
+    form.reset();
+    setPuzzleBackupSetup('preparing');
+    let backup;
+    try {
+      backup = await preparePuzzleBackup(passphrase);
+    } catch {
+      setPuzzleBackupSetup('failed');
+      return;
+    }
+    setPuzzleBackupSetup(null);
+    if (!form.isConnected) return;
+
+    const search = { puzzle, backup };
+    puzzleBackupRef.current = search;
+    puzzleBalanceLookupRef.current = null;
+    setPuzzleBackupStatus(null);
+    puzzleModeRef.current = true;
+    setAutoRunning(true);
+    setPuzzleStats({ checked: 0, startTime: Date.now(), speed: 0 });
+    startPuzzleSearch(search);
+  };
+
+  // Puzzle mode starts a continuous search with multiple workers.
+  const startPuzzleSearch = async (search) => {
+    const { puzzle } = search;
 
     const numWorkers = Math.max(1, Math.min(PUZZLE_MAX_THREADS, puzzleThreadsRef.current || 1));
     const mode = puzzleSearchModeRef.current;
@@ -679,9 +730,14 @@ function App() {
     for (let i = 0; i < numWorkers; i++) {
       try {
         const worker = await createAddressWorker();
+        if (puzzleBackupRef.current !== search) {
+          worker.terminate();
+          return;
+        }
         const workerId = i;
 
         worker.onmessage = (e) => {
+          if (puzzleBackupRef.current !== search) return;
           // Puzzle stats update
           if (e.data.puzzleStats) {
             const { keysChecked, speed, progress } = e.data.puzzleStats;
@@ -707,10 +763,7 @@ function App() {
 
           // Puzzle search result (found!)
           if (e.data.puzzleResult) {
-            console.log(`Worker ${workerId} found the key!`);
-            // Останавливаем все воркеры
-            stopPuzzleSearch();
-            handlePuzzleSearchResult(e.data.puzzleResult);
+            handlePuzzleSearchResult(e.data.puzzleResult, search);
             return;
           }
         };
@@ -760,6 +813,7 @@ function App() {
 
   // Stop puzzle search - stops all workers
   const stopPuzzleSearch = () => {
+    puzzleBackupRef.current = null;
     console.log('Stopping all puzzle workers...');
     puzzleWorkersRef.current.forEach((worker, i) => {
       try {
@@ -777,91 +831,62 @@ function App() {
     puzzleWorkerProgressRef.current = {};
   };
 
-  // Обработка результата puzzle search из WASM (только когда нашли!)
-  const handlePuzzleSearchResult = async (result) => {
-    const puzzle = selectedPuzzleRef.current;
+  const handlePuzzleSearchResult = async (result, search = puzzleBackupRef.current) => {
+    if (!result.found || !search || puzzleBackupRef.current !== search ||
+        result.address_found !== search.puzzle.address) return;
 
-    if (!result.found) return;
+    const { address_found: address, private_key_wif: wif, private_key_hex: hex } = result;
+    if (!wif || !hex) return;
 
-    console.log('🎉🎉🎉 PUZZLE SOLVED via WASM!');
-    console.log('Target:', result.address_found);
-    console.log('Private Key WIF:', result.private_key_wif);
-    console.log('Private Key HEX:', result.private_key_hex);
-    console.log('Keys checked:', result.keys_checked);
-
-    // Останавливаем поиск
+    const balanceLookup = {};
+    puzzleBalanceLookupRef.current = balanceLookup;
+    stopPuzzleSearch();
     puzzleModeRef.current = false;
     setPuzzleMode(false);
     setAutoRunning(false);
 
-    // Вычисляем номер страницы из приватного ключа
-    // Формула: pageNumber = floor((privateKey - 1) / 128) + 1
-    let calculatedPageNumber = null;
-    if (result.private_key_hex) {
-      try {
-        const privateKeyBigInt = BigInt('0x' + result.private_key_hex);
-        const pageNumberBigInt = (privateKeyBigInt - BigInt(1)) / BigInt(ADDRESSES_PER_BATCH) + BigInt(1);
-        calculatedPageNumber = pageNumberBigInt.toString();
-        console.log('Calculated page number:', calculatedPageNumber);
-      } catch (e) {
-        console.error('Failed to calculate page number:', e);
-      }
-    }
+    const updateResultBalance = (balance, received) => {
+      setBalancesResult([{
+        publicKeyAddress: { address: '', final_balance: 0, total_received: 0 },
+        compressedPublicKeyAddress: { address, final_balance: balance, total_received: received },
+        privateKeyWIFUncompressed: wif,
+        privateKeyHex: hex,
+        isPuzzleFind: true
+      }]);
+      setFinalBalance(balance);
+      setTotalReceived(received);
+    };
 
-    // Запрашиваем реальный баланс найденного адреса с blockchain.info
-    let balanceSatoshi = 0;
-    let totalReceivedSatoshi = 0;
-    try {
-      const response = await fetch(`https://blockchain.info/balance?active=${result.address_found}`);
-      if (response.ok) {
-        const data = await response.json();
-        if (data[result.address_found]) {
-          balanceSatoshi = data[result.address_found].final_balance || 0;
-          totalReceivedSatoshi = data[result.address_found].total_received || 0;
-          console.log('Real balance fetched:', balanceSatoshi / 100000000, 'BTC');
-        }
-      }
-    } catch (error) {
-      console.error('Failed to fetch found address balance:', error);
-      // Fallback на баланс puzzle
-      const fallback = puzzleBalancesRef.current[puzzle?.id] || puzzle?.reward || 0;
-      balanceSatoshi = Math.round(fallback * 100000000);
-      totalReceivedSatoshi = balanceSatoshi;
-    }
-
-    // Сохраняем находку в историю ВСЕГДА (даже при нулевом балансе — приватный ключ терять нельзя).
-    if (calculatedPageNumber) {
-      console.log('Saving puzzle find to history, page:', calculatedPageNumber);
-      await savePageToHistory(
-        calculatedPageNumber,
-        [result.address_found],
-        {
-          find: {
-            address: result.address_found,
-            wif: result.private_key_wif,
-            hex: result.private_key_hex,
-            puzzleName: puzzle?.name || null,
-            balanceBtc: balanceSatoshi / 100000000
-          }
-        },
-        true // перезаписать существующую запись, чтобы ключ точно сохранился
-      );
-    }
-
-    // Показываем результат
-    // Puzzle адреса - compressed, поэтому баланс идёт в compressedPublicKeyAddress
-    setBalancesResult([{
-      publicKeyAddress: { address: '', final_balance: 0, total_received: 0 },
-      compressedPublicKeyAddress: { address: result.address_found, final_balance: balanceSatoshi, total_received: totalReceivedSatoshi },
-      privateKeyWIFUncompressed: result.private_key_wif,
-      privateKeyHex: result.private_key_hex
-    }]);
-    setFinalBalance(balanceSatoshi);
-    setTotalReceived(totalReceivedSatoshi);
+    const lastKnownBalance = puzzleBalancesRef.current[search.puzzle.id] ?? search.puzzle.reward ?? 0;
+    const lastKnownSatoshis = Math.round(lastKnownBalance * 100000000);
+    updateResultBalance(lastKnownSatoshis, lastKnownSatoshis);
     setResultsExists(true);
     setShowBalanceModal(true);
     setPermanentLock(true);
+    setPuzzleBackupStatus('saving');
     playSoundFoundFinal();
+
+    try {
+      const backup = await encryptPuzzleFind({ wif, hex }, address, search.backup);
+      await savePageToHistory(`puzzle-find:${crypto.randomUUID()}`, [address], {
+        find: { address, puzzleName: search.puzzle.name, backup }
+      });
+      setPuzzleBackupStatus('saved');
+    } catch {
+      setPuzzleBackupStatus('failed');
+    }
+
+    try {
+      const response = await fetch(`https://blockchain.info/balance?active=${address}`);
+      if (!response.ok) return;
+      const data = await response.json();
+      const balance = data[address];
+      if (balance && puzzleBalanceLookupRef.current === balanceLookup) {
+        updateResultBalance(balance.final_balance || 0, balance.total_received || 0);
+      }
+    } catch {
+      // Keep the last known balance if the lookup fails.
+    }
   };
 
   const handlePositionChange = (newPosition) => {
@@ -1460,6 +1485,7 @@ function App() {
       await savePageToHistory(currentPageRef.current, addresses);
     }
 
+    puzzleBalanceLookupRef.current = null;
     setBalancesResult(combinedResults);
     updateTotalBalances([...publicKeyResults, ...compressedKeyResults]); // Обновление общих балансов
     
@@ -1848,7 +1874,7 @@ function App() {
                       selectPuzzle(parseInt(e.target.value));
                       setPuzzleStats({ checked: 0, startTime: null, speed: 0 });
                     }}
-                    disabled={autoRunning}
+                    disabled={autoRunning || puzzleBackupSetup === 'preparing'}
                     className="puzzle-select-large"
                   >
                     {BITCOIN_PUZZLES.map(puzzle => {
@@ -2045,30 +2071,33 @@ function App() {
 
               </div>
 
-              {/* Puzzle Start/Stop button — запуск разрешён и для решённых пазлов
-                  (для наблюдения/обучения: видно, как идёт перебор). */}
-              <div className="puzzle-start-section">
+              <form className="puzzle-start-section" onSubmit={handlePuzzleSearchSubmit} autoComplete="off">
+                {!autoRunning && (
+                  <fieldset className="puzzle-backup-controls" disabled={puzzleBackupSetup === 'preparing'}
+                    onChange={() => setPuzzleBackupSetup(null)}>
+                    <label>
+                      {t('puzzleBackupPassphrase')}
+                      <input id="puzzle-backup-passphrase" type="password" required
+                        minLength={MIN_PUZZLE_PASSPHRASE_LENGTH} autoComplete="off" />
+                    </label>
+                    <label>
+                      {t('puzzleBackupConfirm')}
+                      <input id="puzzle-backup-confirm" type="password" required
+                        minLength={MIN_PUZZLE_PASSPHRASE_LENGTH} autoComplete="off" />
+                    </label>
+                    <small>{t('puzzleBackupHelp')}</small>
+                    {puzzleBackupSetup === 'mismatch' && <small role="alert">{t('puzzleBackupMismatch')}</small>}
+                    {puzzleBackupSetup === 'failed' && <small role="alert">{t('puzzleBackupUnavailable')}</small>}
+                  </fieldset>
+                )}
                 <button
+                  type="submit"
                   className={`universal-btn puzzle-btn ${autoRunning ? 'running' : ''}`}
-                  onClick={() => {
-                    initializeAudio();
-                    if (autoRunning) {
-                      // Stop - keep stats visible, worker keeps running until stopped
-                      stopPuzzleSearch();
-                      puzzleModeRef.current = false;
-                      setAutoRunning(false);
-                    } else {
-                      // Start - reset stats and begin continuous search
-                      puzzleModeRef.current = true;
-                      setAutoRunning(true);
-                      setPuzzleStats({ checked: 0, startTime: Date.now(), speed: 0 });
-                      startPuzzleSearch();
-                    }
-                  }}
+                  disabled={puzzleBackupSetup === 'preparing' || puzzleBackupStatus === 'saving'}
                 >
                   {autoRunning ? t('stop') : t('start')}
                 </button>
-              </div>
+              </form>
             </div>
           )}
 
@@ -2186,6 +2215,11 @@ function App() {
             </div>
 
             <div className="found-modal-body">
+              {balancesResult[0]?.isPuzzleFind && puzzleBackupStatus && (
+                <small role={puzzleBackupStatus === 'failed' ? 'alert' : 'status'}>
+                  {t('puzzleBackupStatus.' + puzzleBackupStatus)}
+                </small>
+              )}
               {/* Балансы */}
               <div className="found-balances-row">
                 <div className={`found-balance-item${finalBalance > 0 ? ' has-balance' : ''}`}>

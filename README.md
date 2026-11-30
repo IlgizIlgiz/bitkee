@@ -31,7 +31,9 @@ npm run build
 
 ## Security
 
-The app runs entirely in your browser. Private keys are generated locally and never sent to any server.
+Puzzle keys are generated in the browser. Use a strong recovery passphrase before starting a search and keep it outside the site. New puzzle finds are saved in Puzzle History as encrypted local backups. The passphrase is required to recover the key after a reload. Keep a separate copy of any key you need to retain if the browser clears its site data.
+
+Puzzle finds saved by older versions remain readable and may contain plaintext keys. Back up those keys before clearing site data. Use a trusted build when searching for or unlocking a key.
 
 ## Disclaimer
 

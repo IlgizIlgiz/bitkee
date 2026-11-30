@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { X, BookOpen, Copy, Check, FileText, Key } from 'lucide-react';
 import './Style.css';
 import { useTranslation } from '../hooks/useTranslation';
+import { decryptPuzzleFind } from '../utils/puzzleBackup';
 
 function History(props) {
     const { t } = useTranslation();
@@ -13,6 +14,9 @@ function History(props) {
     const [hasMore, setHasMore] = useState(true);
     const [currentOffset, setCurrentOffset] = useState(0);
     const [copied, setCopied] = useState(null);
+    const [unlocked, setUnlocked] = useState({});
+    const [unlocking, setUnlocking] = useState(null);
+    const [unlockError, setUnlockError] = useState(null);
     const LIMIT = 20;
 
     const copyToClipboard = async (text, id, e) => {
@@ -23,6 +27,24 @@ function History(props) {
             setTimeout(() => setCopied(null), 2000);
         } catch (err) {
             console.error('Failed to copy:', err);
+        }
+    };
+
+    const unlockBackup = async (event, item) => {
+        event.preventDefault();
+        if (unlocking !== null) return;
+        const form = event.currentTarget;
+        const passphrase = form.querySelector('input[type=password]').value;
+        form.reset();
+        setUnlocking(item.pageNumber);
+        setUnlockError(null);
+        try {
+            const secret = await decryptPuzzleFind(item.find, passphrase);
+            setUnlocked(previous => ({ ...previous, [item.pageNumber]: secret }));
+        } catch {
+            setUnlockError(item.pageNumber);
+        } finally {
+            setUnlocking(null);
         }
     };
 
@@ -165,43 +187,54 @@ function History(props) {
                                     {t('historyPuzzlesEmpty')}
                                 </div>
                             )}
-                            {puzzleFinds.map((item, index) => (
-                                <div key={index} className="historyFindCard">
-                                    <div className="historyFindTop">
-                                        <span className="historyFindName">
-                                            <Key size={12} /> {item.find.puzzleName || t('privateKey')}
-                                        </span>
-                                        <span className="historyItemDate">{formatDate(item.timestamp)}</span>
-                                    </div>
-                                    <div className="historyFindAddr">{item.find.address}</div>
-                                    <div className="historyFindRow">
-                                        <span className="historyFindRowLabel">WIF</span>
-                                        <span className="historyFindRowVal">{item.find.wif}</span>
-                                        <button
-                                            type="button"
-                                            className={`historyCopyBtn${copied === `${index}-wif` ? ' copied' : ''}`}
-                                            onClick={(e) => copyToClipboard(item.find.wif, `${index}-wif`, e)}
-                                            title="Copy WIF"
-                                        >
-                                            {copied === `${index}-wif` ? <Check size={12} /> : <Copy size={12} />}
-                                        </button>
-                                    </div>
-                                    {item.find.hex && (
-                                        <div className="historyFindRow">
-                                            <span className="historyFindRowLabel">HEX</span>
-                                            <span className="historyFindRowVal">{item.find.hex}</span>
-                                            <button
-                                                type="button"
-                                                className={`historyCopyBtn${copied === `${index}-hex` ? ' copied' : ''}`}
-                                                onClick={(e) => copyToClipboard(item.find.hex, `${index}-hex`, e)}
-                                                title="Copy HEX"
-                                            >
-                                                {copied === `${index}-hex` ? <Check size={12} /> : <Copy size={12} />}
-                                            </button>
+                            {puzzleFinds.map((item, index) => {
+                                const secret = item.find.backup ? unlocked[item.pageNumber] : item.find;
+                                return (
+                                    <div key={item.pageNumber} className="historyFindCard">
+                                        <div className="historyFindTop">
+                                            <span className="historyFindName">
+                                                <Key size={12} /> {item.find.puzzleName || t('privateKey')}
+                                            </span>
+                                            <span className="historyItemDate">{formatDate(item.timestamp)}</span>
                                         </div>
-                                    )}
-                                </div>
-                            ))}
+                                        <div className="historyFindAddr">{item.find.address}</div>
+                                        {!item.find.backup && <small>{t('puzzleBackupLegacy')}</small>}
+                                        {item.find.backup && !secret && (
+                                            <form className="puzzle-backup-controls" autoComplete="off"
+                                                onSubmit={(event) => unlockBackup(event, item)}>
+                                                <label>
+                                                    {t('puzzleBackupPassphrase')}
+                                                    <input type="password" required autoComplete="off" />
+                                                </label>
+                                                <button type="submit" className="puzzle-segmented-btn active" disabled={unlocking !== null}>
+                                                    {t('puzzleBackupUnlock')}
+                                                </button>
+                                                {unlockError === item.pageNumber && (
+                                                    <small role="alert">{t('puzzleBackupUnlockFailed')}</small>
+                                                )}
+                                            </form>
+                                        )}
+                                        {[['WIF', secret?.wif], ['HEX', secret?.hex]].map(([label, value]) => {
+                                            if (!value) return null;
+                                            const copyId = `${index}-${label}`;
+                                            return (
+                                                <div key={label} className="historyFindRow">
+                                                    <span className="historyFindRowLabel">{label}</span>
+                                                    <span className="historyFindRowVal">{value}</span>
+                                                    <button
+                                                        type="button"
+                                                        className={`historyCopyBtn${copied === copyId ? ' copied' : ''}`}
+                                                        onClick={(event) => copyToClipboard(value, copyId, event)}
+                                                        title={`Copy ${label}`}
+                                                    >
+                                                        {copied === copyId ? <Check size={12} /> : <Copy size={12} />}
+                                                    </button>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                );
+                            })}
                         </>
                     )}
                 </div>
