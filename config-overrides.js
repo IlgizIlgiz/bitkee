@@ -19,6 +19,12 @@ module.exports = function override(config) {
     }),
   ]);
   config.ignoreWarnings = [/Failed to parse source map/];
+  // bitcoinjs-lib 3 checks these constructor names when building signatures.
+  const terser = config.optimization?.minimizer?.find(plugin => plugin.constructor.name === 'TerserPlugin');
+  const terserOptions = terser?.options.minimizer.options;
+  if (terserOptions && !terserOptions.keep_fnames) {
+    terserOptions.keep_fnames = /^(BigInteger|Point)$/;
+  }
   config.module.rules.push({
     test: /\.(js|mjs|jsx)$/,
     enforce: "pre",

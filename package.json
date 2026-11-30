@@ -8,6 +8,7 @@
     "@testing-library/react": "^13.4.0",
     "@testing-library/user-event": "^13.5.0",
     "axios": "^1.7.9",
+    "bech32": "2.0.0",
     "bigi": "^1.4.2",
     "bip32": "^4.0.0",
     "bitcoinjs-lib": "^3.3.2",

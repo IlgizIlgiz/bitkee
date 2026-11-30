@@ -1395,6 +1395,34 @@ body {
   gap: 10px;
 }
 
+.found-modal.has-puzzle-transfer {
+  max-width: 440px;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+
+.puzzle-transfer {
+  min-width: 0;
+  margin-top: 4px;
+}
+
+.puzzle-transfer-address {
+  overflow-wrap: anywhere;
+  font-family: monospace;
+  font-size: 12px;
+}
+
+.puzzle-transfer-totals {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 12px;
+  font-size: 13px;
+}
+
+.puzzle-transfer-totals > :nth-child(even) {
+  text-align: right;
+}
+
 /* Balances row */
 .found-balances-row {
   display: flex;

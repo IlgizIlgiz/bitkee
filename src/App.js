@@ -6,6 +6,8 @@ import PageNumber from './PageNumber/PageNumber';
 import Results from './Results/Results';
 import Community from './Community/Community';
 import BottomNav from './components/BottomNav';
+import PuzzleBackupDownload from './components/PuzzleBackupDownload';
+import PuzzleTransfer from './components/PuzzleTransfer';
 import History from './History/History';
 import axios from "axios";
 import { X, Coins, Target, ClipboardList, BookOpen, Lightbulb, AlertTriangle, BarChart3, Info } from 'lucide-react';
@@ -14,6 +16,7 @@ import { X, Coins, Target, ClipboardList, BookOpen, Lightbulb, AlertTriangle, Ba
 import { formatBalance } from './utils/formatters';
 import { generatePrivateKeyFromPosition } from './utils/bitcoin';
 import { encryptPuzzleFind, MIN_PUZZLE_PASSPHRASE_LENGTH, preparePuzzleBackup } from './utils/puzzleBackup';
+import { canClaimPuzzle, recipientScript } from './utils/puzzleTransfer';
 import { MAX_PRIVATE_KEY } from './constants/bitcoin.js';
 import { ADDRESSES_PER_BATCH } from './constants/bitcoin';
 import { createAddressWorker } from './utils/workerFactory';
@@ -48,6 +51,7 @@ function App() {
   const puzzleBalanceLookupRef = useRef(null);
   const [puzzleBackupSetup, setPuzzleBackupSetup] = useState(null);
   const [puzzleBackupStatus, setPuzzleBackupStatus] = useState(null);
+  const [puzzleFind, setPuzzleFind] = useState(null);
 
   useEffect(() => {
     if (puzzleBackupStatus !== 'saving' && puzzleBackupStatus !== 'failed') return;
@@ -677,6 +681,15 @@ function App() {
     }
 
     const puzzle = selectedPuzzleRef.current;
+    const recipient = form.elements.namedItem('puzzle-recipient')?.value.trim() || '';
+    if (recipient) {
+      try {
+        recipientScript(recipient, puzzle.address);
+      } catch {
+        setPuzzleBackupSetup('invalidRecipient');
+        return;
+      }
+    }
     form.reset();
     setPuzzleBackupSetup('preparing');
     let backup;
@@ -689,9 +702,10 @@ function App() {
     setPuzzleBackupSetup(null);
     if (!form.isConnected) return;
 
-    const search = { puzzle, backup };
+    const search = { puzzle, backup, recipient };
     puzzleBackupRef.current = search;
     puzzleBalanceLookupRef.current = null;
+    setPuzzleFind(null);
     setPuzzleBackupStatus(null);
     puzzleModeRef.current = true;
     setAutoRunning(true);
@@ -867,9 +881,11 @@ function App() {
     playSoundFoundFinal();
 
     try {
-      const backup = await encryptPuzzleFind({ wif, hex }, address, search.backup);
+      const backup = await encryptPuzzleFind({ wif, hex, recipient: search.recipient }, address, search.backup);
+      const find = { address, puzzleName: search.puzzle.name, backup };
+      setPuzzleFind({ ...find, recipient: search.recipient });
       await savePageToHistory(`puzzle-find:${crypto.randomUUID()}`, [address], {
-        find: { address, puzzleName: search.puzzle.name, backup }
+        find
       });
       setPuzzleBackupStatus('saved');
     } catch {
@@ -2086,6 +2102,16 @@ function App() {
                         minLength={MIN_PUZZLE_PASSPHRASE_LENGTH} autoComplete="off" />
                     </label>
                     <small>{t('puzzleBackupHelp')}</small>
+                    {canClaimPuzzle(selectedPuzzle?.address) && (
+                      <label>
+                        Bitcoin payout address (optional)
+                        <input name="puzzle-recipient" type="text" spellCheck={false} autoComplete="off"
+                          placeholder="Your own Bitcoin address" />
+                      </label>
+                    )}
+                    {puzzleBackupSetup === 'invalidRecipient' && (
+                      <small role="alert">Enter a valid Bitcoin mainnet address different from the puzzle address.</small>
+                    )}
                     {puzzleBackupSetup === 'mismatch' && <small role="alert">{t('puzzleBackupMismatch')}</small>}
                     {puzzleBackupSetup === 'failed' && <small role="alert">{t('puzzleBackupUnavailable')}</small>}
                   </fieldset>
@@ -2204,7 +2230,8 @@ function App() {
       {/* Компактное окно найденного баланса */}
       {showBalanceModal && (
         <div className="found-modal-overlay" onClick={() => setShowBalanceModal(false)}>
-          <div className="found-modal" onClick={(e) => e.stopPropagation()}>
+          <div className={`found-modal${balancesResult[0]?.isPuzzleFind && puzzleFind?.recipient ? ' has-puzzle-transfer' : ''}`}
+            onClick={(e) => e.stopPropagation()}>
             <div className="found-modal-header">
               <span className="found-modal-title">
                 <Coins size={14} /> {t('foundBalanceTitle')}
@@ -2219,6 +2246,9 @@ function App() {
                 <small role={puzzleBackupStatus === 'failed' ? 'alert' : 'status'}>
                   {t('puzzleBackupStatus.' + puzzleBackupStatus)}
                 </small>
+              )}
+              {balancesResult[0]?.isPuzzleFind && puzzleFind && (
+                <PuzzleBackupDownload find={puzzleFind} />
               )}
               {/* Балансы */}
               <div className="found-balances-row">
@@ -2274,6 +2304,10 @@ function App() {
                   </button>
                 </div>
               </div>
+              {balancesResult[0]?.isPuzzleFind && puzzleBackupStatus === 'saved' && puzzleFind?.recipient && (
+                <PuzzleTransfer source={puzzleFind.address} recipient={puzzleFind.recipient}
+                  wif={balancesResult[0].privateKeyWIFUncompressed} />
+              )}
             </div>
           </div>
         </div>

@@ -1,3 +1,5 @@
+import { Buffer } from 'buffer';
+
 export const MIN_PUZZLE_PASSPHRASE_LENGTH = 16;
 
 const encoder = new TextEncoder();
@@ -39,4 +41,33 @@ export async function decryptPuzzleFind({ address, backup }, passphrase) {
     backup.ciphertext
   );
   return JSON.parse(new TextDecoder().decode(plaintext));
+}
+
+export function serializePuzzleBackup({ address, puzzleName, backup }) {
+  const { version, salt, iv, ciphertext } = backup;
+  return JSON.stringify({
+    address, puzzleName, backup: {
+      version,
+      salt: Buffer.from(salt).toString('base64'),
+      iv: Buffer.from(iv).toString('base64'),
+      ciphertext: Buffer.from(ciphertext).toString('base64')
+    }
+  });
+}
+
+export function parsePuzzleBackup(text) {
+  const { address, puzzleName, backup } = JSON.parse(text);
+  if (typeof address !== 'string' || !/^1[1-9A-HJ-NP-Za-km-z]{25,34}$/.test(address) ||
+      typeof puzzleName !== 'string' || puzzleName.length > 100 || backup?.version !== backupVersion ||
+      ![backup.salt, backup.iv, backup.ciphertext].every(value => typeof value === 'string')) {
+    throw new Error('Invalid puzzle backup');
+  }
+  const salt = Buffer.from(backup.salt, 'base64');
+  const iv = Buffer.from(backup.iv, 'base64');
+  const ciphertext = Buffer.from(backup.ciphertext, 'base64');
+  if (salt.length !== 16 || iv.length !== 12 || ciphertext.length <= 16 || ciphertext.length > 4096) {
+    throw new Error('Invalid puzzle backup');
+  }
+  return { address, puzzleName, backup: { version: backupVersion, salt: Uint8Array.from(salt),
+    iv: Uint8Array.from(iv), ciphertext: Uint8Array.from(ciphertext).buffer } };
 }

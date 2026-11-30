@@ -3,13 +3,17 @@ import React, { useEffect, useState } from 'react';
 import { X, BookOpen, Copy, Check, FileText, Key } from 'lucide-react';
 import './Style.css';
 import { useTranslation } from '../hooks/useTranslation';
-import { decryptPuzzleFind } from '../utils/puzzleBackup';
+import { decryptPuzzleFind, parsePuzzleBackup } from '../utils/puzzleBackup';
+import { canClaimPuzzle, recipientScript } from '../utils/puzzleTransfer';
+import PuzzleBackupDownload from '../components/PuzzleBackupDownload';
+import PuzzleTransfer from '../components/PuzzleTransfer';
 
 function History(props) {
     const { t } = useTranslation();
     const [activeTab, setActiveTab] = useState('pages');
     const [history, setHistory] = useState([]);
     const [puzzleFinds, setPuzzleFinds] = useState([]);
+    const [openedBackups, setOpenedBackups] = useState([]);
     const [loading, setLoading] = useState(false);
     const [hasMore, setHasMore] = useState(true);
     const [currentOffset, setCurrentOffset] = useState(0);
@@ -17,6 +21,7 @@ function History(props) {
     const [unlocked, setUnlocked] = useState({});
     const [unlocking, setUnlocking] = useState(null);
     const [unlockError, setUnlockError] = useState(null);
+    const [importError, setImportError] = useState(false);
     const LIMIT = 20;
 
     const copyToClipboard = async (text, id, e) => {
@@ -40,11 +45,28 @@ function History(props) {
         setUnlockError(null);
         try {
             const secret = await decryptPuzzleFind(item.find, passphrase);
+            if (secret.recipient) recipientScript(secret.recipient, item.find.address);
             setUnlocked(previous => ({ ...previous, [item.pageNumber]: secret }));
         } catch {
             setUnlockError(item.pageNumber);
         } finally {
             setUnlocking(null);
+        }
+    };
+
+    const openBackupFile = async (event) => {
+        const [file] = event.currentTarget.files;
+        event.currentTarget.value = '';
+        if (!file) return;
+        setImportError(false);
+        try {
+            if (file.size > 16000) throw new Error('Puzzle backup is too large');
+            const find = parsePuzzleBackup(await file.text());
+            setOpenedBackups(previous => [{
+                pageNumber: crypto.randomUUID(), timestamp: new Date().toISOString(), find
+            }, ...previous]);
+        } catch {
+            setImportError(true);
         }
     };
 
@@ -110,6 +132,7 @@ function History(props) {
 
     // Записи режима «страницы» — без поля find (находки пазлов идут в свой таб)
     const pageItems = history.filter(item => !item.find);
+    const allPuzzleFinds = [...openedBackups, ...puzzleFinds];
 
     const closeHistory = () => {
         if (props.onInitializeAudio) props.onInitializeAudio();
@@ -144,7 +167,7 @@ function History(props) {
                         className={`history-tab ${activeTab === 'puzzles' ? 'active' : ''}`}
                         onClick={() => setActiveTab('puzzles')}
                     >
-                        <Key size={12} /> {t('historyTabPuzzles')}{puzzleFinds.length > 0 ? ` (${puzzleFinds.length})` : ''}
+                        <Key size={12} /> {t('historyTabPuzzles')}{allPuzzleFinds.length > 0 ? ` (${allPuzzleFinds.length})` : ''}
                     </button>
                 </div>
 
@@ -182,12 +205,17 @@ function History(props) {
                         </>
                     ) : (
                         <>
-                            {puzzleFinds.length === 0 && (
+                            <label className="puzzle-backup-controls">
+                                Open encrypted backup
+                                <input type="file" accept=".json,application/json" onChange={openBackupFile} />
+                            </label>
+                            {importError && <small role="alert">Could not open this encrypted puzzle backup.</small>}
+                            {allPuzzleFinds.length === 0 && (
                                 <div className="emptyHistoryText">
                                     {t('historyPuzzlesEmpty')}
                                 </div>
                             )}
-                            {puzzleFinds.map((item, index) => {
+                            {allPuzzleFinds.map((item, index) => {
                                 const secret = item.find.backup ? unlocked[item.pageNumber] : item.find;
                                 return (
                                     <div key={item.pageNumber} className="historyFindCard">
@@ -199,6 +227,7 @@ function History(props) {
                                         </div>
                                         <div className="historyFindAddr">{item.find.address}</div>
                                         {!item.find.backup && <small>{t('puzzleBackupLegacy')}</small>}
+                                        {item.find.backup && <PuzzleBackupDownload find={item.find} />}
                                         {item.find.backup && !secret && (
                                             <form className="puzzle-backup-controls" autoComplete="off"
                                                 onSubmit={(event) => unlockBackup(event, item)}>
@@ -232,6 +261,9 @@ function History(props) {
                                                 </div>
                                             );
                                         })}
+                                        {item.find.backup && secret?.recipient && canClaimPuzzle(item.find.address) && (
+                                            <PuzzleTransfer source={item.find.address} recipient={secret.recipient} wif={secret.wif} />
+                                        )}
                                     </div>
                                 );
                             })}

@@ -226,7 +226,7 @@ export const translations = {
     introSecurity: "Security:",
     introSecurityDesc: "The app runs locally in your browser. Private keys are never sent to servers.",
     introImportant: "Important:",
-    introImportantDesc: "This project is created for educational purposes only. Never spend the bitcoins you find — they may belong to someone else (e.g., Satoshi Nakamoto)!",
+    introImportantDesc: "This project is for educational purposes. Only claim bounties from publicly offered Bitcoin puzzles. Other funds you find may belong to someone else.",
     introStartBtn: "Got it, let's start!"
   },
 
